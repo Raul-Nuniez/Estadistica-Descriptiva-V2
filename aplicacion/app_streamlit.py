@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from aplicacion.servicio_analisis import ejecutar_analisis, ejecutar_analisis_universal
+from .servicio_analisis import ejecutar_analisis, ejecutar_analisis_universal
 from cargadores.detector_columnas import detectar_tipo_columna
 from cargadores.lector_universal import cargar_csv, extraer_columna
 

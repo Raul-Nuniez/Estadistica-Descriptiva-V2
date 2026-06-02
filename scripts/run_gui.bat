@@ -49,7 +49,7 @@ echo Iniciando Streamlit (logs en %LOGFILE%)...
 
 if exist "%VENV_PY%" (
   rem Ejecutar en ventana minimizada y guardar stdout/stderr
-  start "Streamlit" /min cmd /c "\"%VENV_PY%\" -m streamlit run \"%APP%\" --server.headless true > \"%LOGFILE%\" 2>&1"
+  start "Streamlit" /min cmd /c ""%VENV_PY%" -m streamlit run "%APP%" --server.headless true > "%LOGFILE%" 2>&1"
 ) else (
   echo No se encuentra %VENV_PY%. Asegurate que el virtualenv fue creado.
   pause

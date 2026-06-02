@@ -1,11 +1,19 @@
 from pathlib import Path
-
+import io
 import matplotlib.pyplot as plt
+
+PLOTLY_AVAILABLE = True
+try:
+    import plotly.express as px
+    import plotly.graph_objects as go
+except Exception:
+    PLOTLY_AVAILABLE = False
+
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-from aplicacion.servicio_analisis import ejecutar_analisis, ejecutar_analisis_universal
+from .servicio_analisis import ejecutar_analisis, ejecutar_analisis_universal
 from cargadores.detector_columnas import detectar_tipo_columna
 from cargadores.lector_universal import cargar_csv, extraer_columna
 
@@ -66,7 +74,7 @@ def _formatear_moda(moda: list[float]) -> str:
 def _construir_tabla_resumen(desc: dict, cantidad_datos: int) -> pd.DataFrame:
     return pd.DataFrame(
         [
-            {"Medida": "Media", "Valor": str(_formatear_valor(float(desc["media"])))},
+            {"Medida": "Media", "Valor": str(_formatear_valor(float(desc["media"])))} ,
             {"Medida": "Mediana", "Valor": str(_formatear_valor(float(desc["mediana"])))},
             {"Medida": "Moda", "Valor": str(_formatear_moda(desc["moda"]))},
             {"Medida": "Muestra", "Valor": str(cantidad_datos)},
@@ -202,6 +210,11 @@ def _render_entrada_manual():
             ax.grid(axis="y", alpha=0.25)
             fig.tight_layout()
             st.pyplot(fig)
+            # Descargar gráfica como PNG
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
+            buf.seek(0)
+            st.download_button("Descargar gráfica (PNG)", data=buf, file_name="histograma_manual.png", mime="image/png", use_container_width=True)
 
 
 def _render_modo_legacy():
@@ -275,6 +288,12 @@ def _render_modo_legacy():
 
             fig.tight_layout()
             st.pyplot(fig)
+
+            # Botón de descarga PNG
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
+            buf.seek(0)
+            st.download_button("Descargar gráfica (PNG)", data=buf, file_name="distribucion_frecuencias.png", mime="image/png", use_container_width=True)
 
             salida_dir = Path(salida_graficas)
             salida_dir.mkdir(parents=True, exist_ok=True)
@@ -371,27 +390,59 @@ def _render_modo_universal():
             frecuencias = [int(clase["frecuencia_absoluta"]) for clase in resultado["tabla_frecuencias"]]
             porcentajes = [float(clase["frecuencia_relativa"]) * 100 for clase in resultado["tabla_frecuencias"]]
 
-            fig, ax = plt.subplots(figsize=(max(8, len(etiquetas) * 0.9), 6))
-            barras = ax.bar(etiquetas, frecuencias, color="#4C72B0", edgecolor="black", linewidth=0.8)
-            ax.set_title(resultado["titulo_distribucion"])
-            ax.set_xlabel(f"Intervalos de {resultado['etiqueta_variable']}")
-            ax.set_ylabel("Frecuencia absoluta")
-            ax.grid(axis="y", alpha=0.25)
-            ax.tick_params(axis="x", rotation=45)
+            if PLOTLY_AVAILABLE:
+                # Plotly bar chart for frequency distribution (interactive modebar includes download control)
+                fig = go.Figure(data=[go.Bar(x=etiquetas, y=frecuencias, marker_color="#4C72B0")])
+                fig.update_layout(title=resultado.get("titulo_distribucion"), xaxis_title=f"Intervalos de {resultado['etiqueta_variable']}", yaxis_title="Frecuencia absoluta")
+                fig.update_xaxes(tickangle=45)
+                for x, f, p in zip(etiquetas, frecuencias, porcentajes):
+                    fig.add_annotation(x=x, y=f, text=f"{f} ({p:.1f}%)", showarrow=False, yshift=5)
 
-            for barra, frecuencia, porcentaje in zip(barras, frecuencias, porcentajes):
-                ax.annotate(
-                    f"{frecuencia} ({porcentaje:.1f}%)",
-                    (barra.get_x() + barra.get_width() / 2, barra.get_height()),
-                    ha="center",
-                    va="bottom",
-                    fontsize=9,
-                    xytext=(0, 3),
-                    textcoords="offset points",
-                )
+                col_fig, col_dl = st.columns([8, 2])
+                with col_fig:
+                    st.plotly_chart(fig, use_container_width=True)
+                with col_dl:
+                    st.write("")
+                    st.write("")
+                    st.write("")
 
-            fig.tight_layout()
-            st.pyplot(fig)
+                salida_dir = Path(salida_graficas)
+                salida_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    # save a static image as well (requires kaleido installed in env)
+                    fig.write_image(str(salida_dir / "distribucion_frecuencias.png"), scale=2)
+                except Exception:
+                    # ignore if image backend not available
+                    pass
+                st.info(f"Gráfica guardada en: {salida_dir}")
+            else:
+                # Fallback to matplotlib static plot if plotly is not available
+                fig, ax = plt.subplots(figsize=(max(8, len(etiquetas) * 0.9), 6))
+                barras = ax.bar(etiquetas, frecuencias, color="#4C72B0", edgecolor="black", linewidth=0.8)
+                ax.set_title(resultado["titulo_distribucion"])
+                ax.set_xlabel(f"Intervalos de {resultado['etiqueta_variable']}")
+                ax.set_ylabel("Frecuencia absoluta")
+                ax.grid(axis="y", alpha=0.25)
+                ax.tick_params(axis="x", rotation=45)
+                for barra, frecuencia, porcentaje in zip(barras, frecuencias, porcentajes):
+                    ax.annotate(
+                        f"{frecuencia} ({porcentaje:.1f}%)",
+                        (barra.get_x() + barra.get_width() / 2, barra.get_height()),
+                        ha="center",
+                        va="bottom",
+                        fontsize=9,
+                        xytext=(0, 3),
+                        textcoords="offset points",
+                    )
+                fig.tight_layout()
+                st.pyplot(fig)
+                salida_dir = Path(salida_graficas)
+                salida_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    fig.savefig(salida_dir / "distribucion_frecuencias.png", dpi=150)
+                except Exception:
+                    pass
+                st.info(f"Gráfica guardada en: {salida_dir}")
 
             salida_dir = Path(salida_graficas)
             salida_dir.mkdir(parents=True, exist_ok=True)
@@ -463,35 +514,59 @@ def _render_modo_universal():
 
                 tabla_grafica = pd.DataFrame(mantener)
 
-            fig, ax = plt.subplots(figsize=(max(8, len(tabla_grafica) * 0.9), 6))
-            barras = ax.bar(tabla_grafica["categoria"], tabla_grafica["frecuencia_absoluta"], color="#4C72B0", edgecolor="black", linewidth=0.8)
-            titulo = resultado.get("titulo_distribucion", f"Distribución de {resultado.get('etiqueta_variable', '')}")
-            ax.set_title(titulo)
-            ax.set_xlabel(resultado.get("etiqueta_variable", ""))
-            ax.set_ylabel("Frecuencia absoluta")
-            ax.grid(axis="y", alpha=0.25)
-            ax.tick_params(axis="x", rotation=45)
+            if PLOTLY_AVAILABLE:
+                # Plotly categorical bar chart
+                fig = go.Figure(data=[go.Bar(x=tabla_grafica["categoria"], y=tabla_grafica["frecuencia_absoluta"].astype(int), marker_color="#4C72B0")])
+                titulo = resultado.get("titulo_distribucion", f"Distribución de {resultado.get('etiqueta_variable', '')}")
+                fig.update_layout(title=titulo, xaxis_title=resultado.get("etiqueta_variable", ""), yaxis_title="Frecuencia absoluta")
+                fig.update_xaxes(tickangle=45)
+                porcentajes = tabla_grafica["frecuencia_porcentual"].astype(float) if "frecuencia_porcentual" in tabla_grafica.columns else tabla_grafica["frecuencia_relativa"].astype(float) * 100
+                for x, f, p in zip(tabla_grafica["categoria"], tabla_grafica["frecuencia_absoluta"].astype(int), porcentajes):
+                    fig.add_annotation(x=x, y=int(f), text=f"{int(f)} ({float(p):.1f}%)", showarrow=False, yshift=5)
 
-            porcentajes = tabla_grafica["frecuencia_porcentual"].astype(float) if "frecuencia_porcentual" in tabla_grafica.columns else tabla_grafica["frecuencia_relativa"].astype(float) * 100
+                col_sp_left,col_fig, col_sp_right = st.columns([0.5, 9, 0.5])
+                with col_fig:
+                    st.plotly_chart(fig, width= "stretch")
+                
 
-            for barra, frecuencia, porcentaje in zip(barras, tabla_grafica["frecuencia_absoluta"].astype(int), porcentajes):
-                ax.annotate(
-                    f"{frecuencia} ({porcentaje:.1f}%)",
-                    (barra.get_x() + barra.get_width() / 2, barra.get_height()),
-                    ha="center",
-                    va="bottom",
-                    fontsize=9,
-                    xytext=(0, 3),
-                    textcoords="offset points",
-                )
+                salida_dir = Path(salida_graficas)
+                salida_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    fig.write_image(str(salida_dir / "distribucion_categorica.png"), scale=2)
+                except Exception:
+                    pass
+                st.info(f"Gráfica guardada en: {salida_dir}")
+            else:
+                # Fallback to matplotlib
+                fig, ax = plt.subplots(figsize=(max(12, len(tabla_grafica) * 1.9), 6))
+                barras = ax.bar(tabla_grafica["categoria"], tabla_grafica["frecuencia_absoluta"].astype(int), color="#4C72B0", edgecolor="black", linewidth=0.8)
+                titulo = resultado.get("titulo_distribucion", f"Distribución de {resultado.get('etiqueta_variable', '')}")
+                ax.set_title(titulo)
+                ax.set_xlabel(resultado.get("etiqueta_variable", ""))
+                ax.set_ylabel("Frecuencia absoluta")
+                ax.grid(axis="y", alpha=0.25)
+                ax.tick_params(axis="x", rotation=45)
 
-            fig.tight_layout()
-            st.pyplot(fig)
-
-            salida_dir = Path(salida_graficas)
-            salida_dir.mkdir(parents=True, exist_ok=True)
-            fig.savefig(salida_dir / "distribucion_categorica.png", dpi=150)
-            st.info(f"Gráfica guardada en: {salida_dir}")
+                porcentajes = tabla_grafica["frecuencia_porcentual"].astype(float) if "frecuencia_porcentual" in tabla_grafica.columns else tabla_grafica["frecuencia_relativa"].astype(float) * 100
+                for barra, frecuencia, porcentaje in zip(barras, tabla_grafica["frecuencia_absoluta"].astype(int), porcentajes):
+                    ax.annotate(
+                        f"{frecuencia} ({porcentaje:.1f}%)",
+                        (barra.get_x() + barra.get_width() / 2, barra.get_height()),
+                        ha="center",
+                        va="bottom",
+                        fontsize=9,
+                        xytext=(0, 3),
+                        textcoords="offset points",
+                    )
+                fig.tight_layout()
+                st.pyplot(fig)
+                salida_dir = Path(salida_graficas)
+                salida_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    fig.savefig(salida_dir / "distribucion_categorica.png", dpi=150)
+                except Exception:
+                    pass
+                st.info(f"Gráfica guardada en: {salida_dir}")
 
             st.subheader("Resumen categórico")
             st.dataframe(resumen_cat, width="stretch", hide_index=True)
@@ -535,3 +610,37 @@ elif st.session_state.modo == "Modo PNRao Legacy":
     _render_modo_legacy()
 else:
     _render_modo_universal()
+
+st.markdown("---")
+
+st.markdown(
+    """
+    <div style="
+        width:100%;
+        background-color:#ffffff;
+        border-top:2px solid #e6e6e6;
+        color:#333333;
+        font-size:13px;
+        text-align:center;
+        padding:16px 8px;
+        margin-top:40px;
+    ">
+        <div style="font-weight:700;">
+            Estadística Aplicada – Estadística Descriptiva
+        </div>
+        <div>
+            Núñez Pérez Raúl Armando
+        </div>
+        <div>
+            Tecnológico Nacional de México – Campus ITIZ
+        </div>
+        <div>
+            <a href="mailto:raulnuniez@gmail.com">raulnuniez@gmail.com</a>
+        </div>
+        <div style="margin-top:6px; font-style:italic; font-size:12px;">
+            Uso académico – todos los derechos reservados
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)

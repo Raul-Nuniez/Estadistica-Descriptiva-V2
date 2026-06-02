@@ -4,7 +4,7 @@ SETLOCAL
 cd /d "%~dp0"
 
 set VENV_DIR=%~dp0.venv
-set VENV_PY=%VENV_DIR%\Scripts\python.exe
+set VENV_PY=%~dp0.venv\Scripts\python.exe
 
 IF NOT EXIST "%VENV_PY%" (
   echo No existe el virtualenv .venv. Creando uno...

@@ -85,7 +85,7 @@ streamlit run app_streamlit.py
 - ✅ **Modo Legacy:** Análisis específico para datos hoteleros
 - ✅ **Modo Universal:** CSV flexible de cualquier fuente
 - ✅ **UI Horizontal:** Sin sidebar, layout limpio y profesional
-- ✅ **Estadísticas completas:** Media, mediana, moda, desviación, histogramas, tablas
+- ✅ **Estadísticas completas:** Media, mediana, moda, desviación, histograma
 
 ### Archivos modificados:
 - `app_streamlit.py` - Refactorizado con 3 modos separados
